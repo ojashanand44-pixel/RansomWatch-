@@ -1,0 +1,17 @@
+# Runtime data (collected intelligence, never commit)
+data/*
+!data/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+exports/
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

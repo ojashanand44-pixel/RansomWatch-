@@ -1,0 +1,7 @@
+streamlit>=1.68
+pandas>=2.2
+plotly>=5.24
+requests>=2.32
+pytest>=8.0
+scapy>=2.6
+fpdf2>=2.7
