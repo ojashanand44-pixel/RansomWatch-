@@ -452,7 +452,13 @@ def investigate_indicator(
         "risk_level": risk_level,
         "confidence": confidence,
         "summary": summary,
-        "evidence": evidence,
+        "evidence": [
+            {
+                **ev,
+                "provenance": "LIVE SOURCE" if ev.get("status") == "ok" else "SOURCE UNAVAILABLE",
+            }
+            for ev in evidence
+        ],
         "dns": dns_info,
         "geo": geo_info,
         "whois": whois_info,

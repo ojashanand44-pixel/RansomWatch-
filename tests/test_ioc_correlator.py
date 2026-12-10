@@ -1,7 +1,7 @@
 """Unit tests for the IOC Correlation Engine (src/ioc_correlator.py)."""
 from __future__ import annotations
 
-from src.ioc_correlator import correlate_query
+from src.ioc_correlator import correlate_query, get_source_health
 
 
 def test_correlates_domain_url_ip_pcap_victim_group_news_and_alerts(db):
@@ -106,3 +106,37 @@ def test_empty_database_and_invalid_and_error_states(db):
     err = correlate_query(BrokenDB(), "8.8.8.8")
     assert err["status"] == "error"
     assert "sqlite read failure" in err["status_message"]
+
+
+def test_provenance_labels_traceability_and_source_health(db):
+    # Real/stored source vs explicit test source classification
+    db.upsert_victim({
+        "name": "Test Org",
+        "group_name": "Akira",
+        "group_slug": "akira",
+        "source": "Mock Test Feed",
+    })
+    res = correlate_query(db, "Test Org")
+    assert res["relationships"][0]["provenance"] == "TEST DATA"
+    assert res["relationships"][0]["record_id"].startswith("victim:")
+
+    # Source health without API keys or collected feeds
+    health = get_source_health(db, api_keys={}, live_probe=False)
+    by_name = {r["source"]: r for r in health}
+    assert by_name["VirusTotal v3"]["provenance"] == "SOURCE UNAVAILABLE"
+    assert "VIRUSTOTAL_API_KEY" in by_name["VirusTotal v3"]["api_status"]
+    assert by_name["AbuseIPDB v2"]["provenance"] == "SOURCE UNAVAILABLE"
+    assert by_name["CISA KEV"]["provenance"] == "SOURCE UNAVAILABLE"
+
+    # Mocked live probe check
+    class FakeResp:
+        def __init__(self, code): self.status_code = code
+    class FakeHttp:
+        def get(self, url, **kw):
+            return FakeResp(200 if "cisa.gov" in url or "rdap.org" in url else 503)
+
+    probed = get_source_health(db, api_keys={}, live_probe=True, session=FakeHttp())
+    probed_map = {r["source"]: r for r in probed}
+    assert probed_map["CISA KEV"]["provenance"] == "LIVE SOURCE"
+    assert probed_map["NVD CVE API v2"]["provenance"] == "SOURCE UNAVAILABLE"
+    assert probed_map["RDAP (WHOIS)"]["provenance"] == "LIVE SOURCE"

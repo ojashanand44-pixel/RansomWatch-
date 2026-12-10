@@ -896,7 +896,8 @@ def page_investigation(db: Database) -> None:
 
             st.subheader("Source evidence")
             st.dataframe(pd.DataFrame([
-                {"Source": e["source"], "Status": e["status"], "Malicious": e.get("malicious_count", 0),
+                {"Provenance": e.get("provenance", "LIVE SOURCE" if e["status"] == "ok" else "SOURCE UNAVAILABLE"),
+                 "Source": e["source"], "Status": e["status"], "Malicious": e.get("malicious_count", 0),
                  "Suspicious": e.get("suspicious_count", 0), "Summary": e["summary"],
                  "Reference": e.get("url") or None}
                 for e in inv_res.get("evidence", [])
@@ -976,16 +977,43 @@ def page_investigation(db: Database) -> None:
                 empty_state(corr_res["status_message"])
             else:
                 st.markdown(f'<div class="rw-meta">{esc(corr_res["status_message"])}</div>', unsafe_allow_html=True)
-                st.dataframe(pd.DataFrame(rels), hide_index=True, width="stretch",
+                rel_df = pd.DataFrame(rels)
+                rel_df["source_url"] = rel_df["source_url"].apply(lambda u: u if u else None)
+                st.dataframe(rel_df, hide_index=True, width="stretch",
                              column_config={
+                                 "provenance": "Provenance",
                                  "source_entity": "Source", "source_type": "Type", "relation": "Relation",
                                  "target_entity": "Target", "target_type": "Target Type",
-                                 "evidence_source": "Original Source", "timestamp": "Timestamp (UTC)",
+                                 "evidence_source": "Original Source",
+                                 "record_id": "Record ID",
+                                 "last_collected_at": "Last Collected (UTC)",
+                                 "source_url": st.column_config.LinkColumn("Source URL"),
+                                 "timestamp": "Record Time (UTC)",
                                  "confidence": "Confidence",
                                  "evidence": st.column_config.TextColumn("Supporting evidence", width="large"),
                              })
         else:
             empty_state("Enter an indicator or entity above to inspect evidence-backed relationships across investigations, PCAPs, CVEs, victims, groups, news, and alerts.")
+
+        st.subheader("Source health & data provenance")
+        live_probe = st.button("Verify live API connectivity", key="corr_live_probe")
+        if live_probe:
+            with st.spinner("Probing external intelligence endpoints..."):
+                st.session_state["source_health_rows"] = ic.get_source_health(db, api_keys=_secrets_api_keys(), live_probe=True)
+        health_rows = st.session_state.get("source_health_rows") or ic.get_source_health(db, api_keys=_secrets_api_keys(), live_probe=False)
+        health_df = pd.DataFrame(health_rows)
+        health_df["source_url"] = health_df["source_url"].apply(lambda u: u if u else None)
+        st.dataframe(health_df, hide_index=True, width="stretch",
+                     column_config={
+                         "source": "Source",
+                         "provenance": "Provenance",
+                         "api_status": "API / Collection Status",
+                         "credentials_required": "Credentials Required",
+                         "last_success": "Last Success (UTC)",
+                         "last_failure": "Last Failure",
+                         "record_count": "Stored Records",
+                         "source_url": st.column_config.LinkColumn("Source URL"),
+                     })
 
     with t_rep:
         invs_df = db.investigations_df(25)
