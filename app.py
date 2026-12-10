@@ -966,15 +966,26 @@ def page_investigation(db: Database) -> None:
         if corr_q.strip():
             corr_res = ic.correlate_query(db, corr_q)
             rels = corr_res["relationships"]
-            st.markdown(f'<div class="rw-meta">{len(rels)} evidence-backed relationship(s) for {esc(corr_res["query"])}</div>',
-                        unsafe_allow_html=True)
-            if not rels:
-                empty_state("No evidence-backed relationships found in the local database for this query.")
+            cov = corr_res.get("source_coverage") or {}
+            cov_txt = " · ".join(f"{k.replace('_', ' ')}: {v}" for k, v in cov.items()) if cov else ""
+            if cov_txt:
+                st.markdown(f'<div class="rw-meta">Local data checked — {esc(cov_txt)}</div>', unsafe_allow_html=True)
+            if corr_res["status"] in ("data_not_collected", "error", "invalid_input"):
+                notice(corr_res["status_message"], warn=True)
+            elif not rels:
+                empty_state(corr_res["status_message"])
             else:
+                st.markdown(f'<div class="rw-meta">{esc(corr_res["status_message"])}</div>', unsafe_allow_html=True)
                 st.dataframe(pd.DataFrame(rels), hide_index=True, width="stretch",
-                             column_config={"evidence": st.column_config.TextColumn("Supporting evidence", width="large")})
+                             column_config={
+                                 "source_entity": "Source", "source_type": "Type", "relation": "Relation",
+                                 "target_entity": "Target", "target_type": "Target Type",
+                                 "evidence_source": "Original Source", "timestamp": "Timestamp (UTC)",
+                                 "confidence": "Confidence",
+                                 "evidence": st.column_config.TextColumn("Supporting evidence", width="large"),
+                             })
         else:
-            empty_state("Enter an indicator or entity above to inspect evidence-backed relationships across investigations, PCAPs, CVEs, victims, and alerts.")
+            empty_state("Enter an indicator or entity above to inspect evidence-backed relationships across investigations, PCAPs, CVEs, victims, groups, news, and alerts.")
 
     with t_rep:
         invs_df = db.investigations_df(25)
