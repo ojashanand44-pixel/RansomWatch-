@@ -43,9 +43,12 @@ def group_profile(slug: str, groups: pd.DataFrame, victims: pd.DataFrame) -> dic
     meta = groups[groups["slug"] == slug]
     vic = victims[victims["group_slug"] == slug]
     name = meta["name"].iloc[0] if len(meta) else (vic["group_name"].iloc[0] if len(vic) else slug)
+    desc_val = meta["description"].iloc[0] if len(meta) else None
+    if desc_val is not None and pd.isna(desc_val):
+        desc_val = None
     return {
         "name": name,
-        "description": meta["description"].iloc[0] if len(meta) else None,
+        "description": desc_val,
         "profile_links": meta["profile_links"].iloc[0] if len(meta) else [],
         "leak_sites": int(meta["leak_site_count"].iloc[0]) if len(meta) else None,
         "leak_sites_online": int(meta["leak_site_online_count"].iloc[0]) if len(meta) else None,
