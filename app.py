@@ -30,7 +30,10 @@ from src.vuln_collector import VulnCollector
 PAGES = ["Overview", "Victim Monitor", "Ransomware Groups", "Threat Analytics",
          "Vulnerability Intelligence", "Threat Investigation", "Threat Alerts",
          "Intelligence Reports", "Website Security Scanner", "Settings"]
-esc = html.escape
+def esc(val: Any) -> str:
+    if val is None or (not isinstance(val, (list, dict)) and pd.isna(val)):
+        return ""
+    return html.escape(str(val))
 
 st.set_page_config(page_title="RansomWatch", layout="wide", initial_sidebar_state="expanded")
 
@@ -80,10 +83,13 @@ def get_db() -> Database:
     return Database(DB_PATH)
 
 
-def fmt_ts(iso_ts: str | None) -> str:
-    if not iso_ts:
+def fmt_ts(iso_ts: Any) -> str:
+    if iso_ts is None or (not isinstance(iso_ts, (list, dict)) and pd.isna(iso_ts)):
         return "never"
-    return iso_ts.replace("T", " ").replace("Z", " UTC")
+    s = str(iso_ts).strip()
+    if not s:
+        return "never"
+    return s.replace("T", " ").replace("Z", " UTC")
 
 
 def safe_md_link(label: str, url: str) -> str:
@@ -274,8 +280,10 @@ def page_overview(db: Database) -> None:
     if len(news):
         st.subheader("Related reporting")
         for row in news.itertuples():
-            st.markdown(f"{safe_md_link(row.title, row.link)}  \n<span class='rw-meta'>{esc(row.publisher or 'unknown source')} "
-                        f"· {esc(fmt_ts(row.published_at))}</span>", unsafe_allow_html=True)
+            pub_name = _clean_val(row.publisher, "unknown source")
+            pub_ts = _clean_val(row.published_at, "")
+            st.markdown(f"{safe_md_link(row.title, row.link)}  \n<span class='rw-meta'>{esc(pub_name)} "
+                        f"· {esc(fmt_ts(pub_ts))}</span>", unsafe_allow_html=True)
 
 
 def page_victims(db: Database) -> None:
@@ -309,15 +317,22 @@ def page_victims(db: Database) -> None:
         st.caption("Select a row above to view the full record.")
         return
     rec = shown.iloc[rows[0]]
-    fields = [("Victim (claimed)", rec["name"]), ("Group", rec["group_name"]), ("Country", rec["country"] or "n/a"),
-              ("Sector", rec["sector"]), ("Reported (UTC)", fmt_ts(rec["discovered_at"])),
-              ("Attack date (if reported)", fmt_ts(rec["attack_date"]) if rec["attack_date"] else "n/a"),
-              ("Website (as reported)", rec["website"] or "n/a"), ("Source", rec["source"]),
-              ("First collected", fmt_ts(rec["first_seen_at"])), ("Last seen in feed", fmt_ts(rec["last_seen_at"]))]
+    atk_ts = _clean_val(rec["attack_date"], "")
+    fields = [("Victim (claimed)", _clean_val(rec["name"], "n/a")),
+              ("Group", _clean_val(rec["group_name"], "n/a")),
+              ("Country", _clean_val(rec["country"], "n/a")),
+              ("Sector", _clean_val(rec["sector"], "n/a")),
+              ("Reported (UTC)", fmt_ts(rec["discovered_at"])),
+              ("Attack date (if reported)", fmt_ts(atk_ts) if atk_ts else "n/a"),
+              ("Website (as reported)", _clean_val(rec["website"], "n/a")),
+              ("Source", _clean_val(rec["source"], "n/a")),
+              ("First collected", fmt_ts(rec["first_seen_at"])),
+              ("Last seen in feed", fmt_ts(rec["last_seen_at"]))]
     st.markdown('<dl class="rw-dl">' + "".join(f"<dt>{esc(k)}</dt><dd>{esc(str(v))}</dd>" for k, v in fields) + "</dl>",
                 unsafe_allow_html=True)
-    if rec["description"]:
-        st.markdown(f"**Source description:** {esc(rec['description'])}")
+    vic_desc = _clean_val(rec["description"], "")
+    if vic_desc:
+        st.markdown(f"**Source description:** {esc(vic_desc)}")
     notice("This is a publicly reported attacker claim and has not been independently verified.")
 
 
@@ -358,7 +373,8 @@ def page_groups(db: Database) -> None:
              "" if prof["leak_sites"] is None else f"{prof['leak_sites_online']} reported online")
     with c[2]:
         stat("Most recent report", vic["discovered"].max().strftime("%Y-%m-%d") if len(vic) and vic["discovered"].notna().any() else "n/a")
-    st.markdown(esc(prof["description"]) if prof["description"] else
+    prof_desc = _clean_val(prof.get("description"), "")
+    st.markdown(esc(prof_desc) if prof_desc else
                 '<span class="rw-meta">The source provides no description for this group. RansomWatch does not infer one.</span>',
                 unsafe_allow_html=True)
     if prof["profile_links"]:
