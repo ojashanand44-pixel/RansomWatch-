@@ -43,8 +43,10 @@ h1 {{ font-size: 2.3rem !important; margin-bottom: .1rem !important; }}
 h2 {{ font-size: 1.45rem !important; border-top: 1px solid {PALETTE['border']}; padding-top: 1rem !important; margin-top: 1.6rem !important; }}
 h3 {{ font-size: 1.15rem !important; }}
 code, .rw-mono {{ font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace !important; }}
-#MainMenu, footer, [data-testid="stToolbar"], [data-testid="stDecoration"] {{ display: none !important; }}
-.block-container {{ padding-top: 2.2rem; max-width: 1280px; }}
+#MainMenu, footer, [data-testid="stMainMenu"], [data-testid="stToolbarActions"], [data-testid="stStatusWidget"], [data-testid="stDecoration"] {{ display: none !important; }}
+header[data-testid="stHeader"] {{ background: transparent !important; pointer-events: none; }}
+[data-testid="stExpandSidebarButton"] {{ pointer-events: auto; z-index: 1000; }}
+.block-container {{ padding-top: 2.6rem; max-width: 1280px; }}
 section[data-testid="stSidebar"] {{ border-right: 1px solid {PALETTE['border']}; }}
 .rw-brand {{ font-family: 'Newsreader', Georgia, serif; font-size: 1.7rem; letter-spacing: -0.01em; }}
 .rw-brand span {{ color: {PALETTE['accent']}; }}
@@ -82,6 +84,12 @@ def fmt_ts(iso_ts: str | None) -> str:
     if not iso_ts:
         return "never"
     return iso_ts.replace("T", " ").replace("Z", " UTC")
+
+
+def safe_md_link(label: str, url: str) -> str:
+    """Format a Markdown link safely so spaces or parentheses in URLs never break links."""
+    clean_url = str(url or "").strip().replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+    return f"[{esc(label)}](<{clean_url}>)"
 
 
 def header(kicker: str, title: str, sub: str = "") -> None:
@@ -266,7 +274,7 @@ def page_overview(db: Database) -> None:
     if len(news):
         st.subheader("Related reporting")
         for row in news.itertuples():
-            st.markdown(f"[{esc(row.title)}]({row.link})  \n<span class='rw-meta'>{esc(row.publisher or 'unknown source')} "
+            st.markdown(f"{safe_md_link(row.title, row.link)}  \n<span class='rw-meta'>{esc(row.publisher or 'unknown source')} "
                         f"· {esc(fmt_ts(row.published_at))}</span>", unsafe_allow_html=True)
 
 
@@ -581,7 +589,10 @@ def page_settings(db: Database) -> None:
     st.subheader("Data sources")
     st.dataframe(pd.DataFrame([
         ["Ransomwhere.org API", "https://ransomwhere.org/api/{stats,victims,groups,news}", "Primary: victims, groups, news, source stats"],
-        ["ransomware.live API v2", "https://api.ransomware.live/v2/victims/{year}/{month}", "Optional: historical backfill only"]],
+        ["ransomware.live API v2", "https://api.ransomware.live/v2/victims/{year}/{month}", "Optional: historical backfill only"],
+        ["CISA KEV", "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json", "Known Exploited Vulnerabilities catalog"],
+        ["NVD CVE API v2", "https://services.nvd.nist.gov/rest/json/cves/2.0", "CVE metadata, CVSS scores, affected CPE versions"],
+        ["FIRST EPSS API", "https://api.first.org/data/v1/epss", "30-day exploitation probability enrichment"]],
         columns=["Source", "Endpoint", "Purpose"]), hide_index=True, width="stretch")
     st.subheader("Collection logs")
     logs = db.logs_df(100)
@@ -591,7 +602,9 @@ def page_settings(db: Database) -> None:
         st.dataframe(logs[["started_at", "finished_at", "trigger_type", "endpoint", "status", "records_fetched",
                            "records_new", "error_message"]], hide_index=True, width="stretch", height=300)
     st.markdown(f'<div class="rw-meta">Database: {esc(str(DB_PATH))} · victims {db.count("victims")} · groups '
-                f'{db.count("ransomware_groups")} · alerts {db.count("alerts")}</div>', unsafe_allow_html=True)
+                f'{db.count("ransomware_groups")} · alerts {db.count("alerts")} · '
+                f'vulnerabilities {db.count("vulnerabilities")} · investigations {db.count("investigations")} · '
+                f'pcaps {db.count("pcap_analyses")}</div>', unsafe_allow_html=True)
 
 
 def _fmt_cvss(score: Any, severity: Any) -> str:
@@ -795,7 +808,7 @@ def page_vulnerabilities(db: Database) -> None:
     if links:
         st.markdown("**Original advisory & source links**")
         for lnk in links[:10]:
-            st.markdown(f"- [{esc(lnk.get('label', 'Advisory'))}]({lnk['url']})")
+            st.markdown(f"- {safe_md_link(lnk.get('label', 'Advisory'), lnk['url'])}")
 
 
 def _secrets_api_keys() -> dict[str, str]:
@@ -868,9 +881,11 @@ def page_investigation(db: Database) -> None:
             st.subheader("Source evidence")
             st.dataframe(pd.DataFrame([
                 {"Source": e["source"], "Status": e["status"], "Malicious": e.get("malicious_count", 0),
-                 "Suspicious": e.get("suspicious_count", 0), "Summary": e["summary"]}
+                 "Suspicious": e.get("suspicious_count", 0), "Summary": e["summary"],
+                 "Reference": e.get("url") or None}
                 for e in inv_res.get("evidence", [])
-            ]), hide_index=True, width="stretch")
+            ]), hide_index=True, width="stretch",
+                column_config={"Reference": st.column_config.LinkColumn("Reference")})
 
             st.subheader("Recommended defensive actions")
             for rec in inv_res.get("recommendations", []):
